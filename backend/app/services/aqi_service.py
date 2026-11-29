@@ -55,6 +55,10 @@ class AirQualityService:
         estimate = await self._estimate(location)
         if waqi:
             waqi.alternatives = [estimate.data_quality]
+            if waqi.station_summary is not None:
+                waqi.station_summary = waqi.station_summary.model_copy(
+                    update={"local_estimate_aqi": estimate.aqi.value}
+                )
             return waqi
         return estimate
 
@@ -133,9 +137,10 @@ class AirQualityService:
             station: Station = result["station"]
             station = station.model_copy(
                 update={
+                    "aqi": result.get("reported_aqi"),
                     "distance_km": round(
                         haversine_km(location.latitude, location.longitude, station.latitude, station.longitude), 2
-                    )
+                    ),
                 }
             )
             primary_aqi = result.get("reported_aqi")
@@ -144,15 +149,19 @@ class AirQualityService:
             sub_indices = result.get("sub_indices") or {}
             dominant = result.get("dominant_pollutant")
         else:
-            station = nearby_stations[0]
+            active_nearby = [st for st in nearby_stations if st.aqi is not None]
+            if not active_nearby:
+                return None
+            station = min(active_nearby, key=lambda st: st.distance_km if st.distance_km is not None else float("inf"))
             primary_aqi = station.aqi
             observed = None
             retrieved = datetime.now(timezone.utc)
             sub_indices = {}
             dominant = None
 
-        station_values = [st.aqi for st in nearby_stations if st.aqi is not None]
-        if len(station_values) >= 2:
+        in_city = [st for st in nearby_stations if st.aqi is not None and (st.distance_km or 0) <= 28.0]
+        if len(in_city) >= 2:
+            station_values = [st.aqi for st in in_city if st.aqi is not None]
             city_avg = round(sum(station_values) / len(station_values))
             city_med = round(statistics.median(station_values))
             min_aqi = min(station_values)
@@ -173,6 +182,18 @@ class AirQualityService:
                 "WAQI is supplementary; its source-reported index is not asserted to be CPCB NAQI.",
             ]
         else:
+            candidates = [st for st in nearby_stations if st.aqi is not None]
+            if primary_aqi is not None:
+                candidates.append(station)
+            if not candidates:
+                return None
+            closest = min(candidates, key=lambda st: st.distance_km if st.distance_km is not None else float("inf"))
+            if closest.id != station.id:
+                station = closest
+                primary_aqi = closest.aqi
+                observed = None
+                sub_indices = {}
+                dominant = None
             effective_aqi = primary_aqi
             summary = StationSpread(
                 station_count=1,
@@ -181,7 +202,7 @@ class AirQualityService:
                 min_aqi=primary_aqi,
                 max_aqi=primary_aqi,
                 primary_station_aqi=primary_aqi,
-                radius_km=28.0,
+                radius_km=max(28.0, station.distance_km or 28.0),
             )
             warnings = ["WAQI is supplementary; its source-reported index is not asserted to be CPCB NAQI."]
 

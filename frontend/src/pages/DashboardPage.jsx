@@ -303,6 +303,16 @@ export function DashboardPage({
                     {aqi.station_summary.station_count} stations ({aqi.station_summary.min_aqi}–{aqi.station_summary.max_aqi} spread • Nearest {aqi.station_summary.primary_station_aqi})
                   </span>
                 )}
+                {aqi?.station?.distance_km > 25 && aqi?.station?.name && (
+                  <span className="px-2.5 py-1 rounded-full bg-surface-container-highest text-on-surface-variant label-sm font-semibold">
+                    Nearest station: {aqi.station.name.split(',')[0]} ({aqi.station.distance_km} km away)
+                  </span>
+                )}
+                {aqi?.station?.distance_km > 25 && aqi?.station_summary?.local_estimate_aqi != null && (
+                  <span className="px-2.5 py-1 rounded-full bg-primary/10 text-primary label-sm font-semibold">
+                    Local model est: {aqi.station_summary.local_estimate_aqi} AQI
+                  </span>
+                )}
                 <span className="label-sm text-on-surface-variant">
                   {formatStandardLabel(aqi?.standard)}
                 </span>

@@ -19,7 +19,7 @@ async def _city(city: str, services: Services):
 @router.get("/api/aqi/states")
 async def states(services: Services = Depends(get_services)):
     rows = await asyncio.gather(*(_city(capital, services) for capital in INDIA_LOCATIONS.values()), return_exceptions=True)
-    result = [{"state": state, "capital": capital, "aqi": row["aqi"], "category": row["category"], "standard": row["standard"], "data_quality": row["data_quality"], "station_summary": row.get("station_summary")} for (state, capital), row in zip(INDIA_LOCATIONS.items(), rows) if not isinstance(row, Exception)]
+    result = [{"state": state, "capital": capital, "aqi": row["aqi"], "category": row["category"], "standard": row["standard"], "data_quality": row["data_quality"], "station": row.get("station"), "station_summary": row.get("station_summary")} for (state, capital), row in zip(INDIA_LOCATIONS.items(), rows) if not isinstance(row, Exception)]
     return {"states": sorted(result, key=lambda item: item["aqi"], reverse=True)}
 
 
@@ -27,7 +27,7 @@ async def states(services: Services = Depends(get_services)):
 async def cities(state: str = Query(min_length=2, max_length=100), services: Services = Depends(get_services)):
     names = STATE_CITIES.get(state, [INDIA_LOCATIONS.get(state, state)])
     rows = await asyncio.gather(*(_city(city, services) for city in names), return_exceptions=True)
-    return {"state": state, "cities": [{"city": city, "aqi": row["aqi"], "category": row["category"], "standard": row["standard"], "data_quality": row["data_quality"], "station_summary": row.get("station_summary")} for city, row in zip(names, rows) if not isinstance(row, Exception)]}
+    return {"state": state, "cities": [{"city": city, "aqi": row["aqi"], "category": row["category"], "standard": row["standard"], "data_quality": row["data_quality"], "station": row.get("station"), "station_summary": row.get("station_summary")} for city, row in zip(names, rows) if not isinstance(row, Exception)]}
 
 
 @router.get("/api/aqi/search")

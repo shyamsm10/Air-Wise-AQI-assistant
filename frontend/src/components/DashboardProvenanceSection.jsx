@@ -50,7 +50,13 @@ export function DashboardProvenanceSection({ aqi, weather, stations, sourcesInfo
                         {st.aqi} AQI
                       </span>
                     )}
-                    <span className="px-2.5 py-1 rounded-full bg-tertiary-fixed/40 text-tertiary label-sm font-bold">
+                    <span
+                      className={`px-2.5 py-1 rounded-full label-sm font-bold ${
+                        st.available
+                          ? 'bg-tertiary-fixed/40 text-tertiary'
+                          : 'bg-surface-container-highest text-outline'
+                      }`}
+                    >
                       {st.available ? 'Active' : 'Offline'}
                     </span>
                   </div>

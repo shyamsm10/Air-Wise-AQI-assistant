@@ -167,3 +167,57 @@ def test_guidance_presets_and_question_focus_branches():
     mask = deterministic_guidance(aqi, weather, question="Should kids wear N95 mask on school walk?")
     assert "closed during peak haze" in vent
     assert "N95" in mask
+
+
+def test_waqi_bounds_expands_radius_when_local_missing():
+    provider = WAQIProvider(Settings(waqi_token="demo-token"))
+    calls = []
+
+    async def fake_get_json(_url, params=None):
+        calls.append(params["latlng"])
+        if len(calls) == 1:
+            return {"status": "ok", "data": []}
+        return {
+            "status": "ok",
+            "data": [
+                {"uid": "82", "aqi": "101", "lat": 11.874, "lon": 75.37, "station": {"name": "Thavakkara, Kannur"}},
+            ],
+        }
+
+    provider.http.get_json = fake_get_json
+    stations = _step(provider.get_nearby_bounds_stations(Location(city="Kozhikode", latitude=11.248, longitude=75.78)))
+    assert len(calls) == 2
+    assert len(stations) == 1
+    assert stations[0].name == "Thavakkara, Kannur"
+
+
+def test_waqi_get_stations_includes_offline_city_station():
+    provider = WAQIProvider(Settings(waqi_token="demo-token"))
+
+    async def fake_get_json(url, params=None):
+        if "/search/" in url:
+            return {
+                "status": "ok",
+                "data": [
+                    {
+                        "uid": 12822,
+                        "aqi": "-",
+                        "station": {"name": "Palayam, Kozhikode, India", "geo": [11.249, 75.784]},
+                    }
+                ],
+            }
+        return {
+            "status": "ok",
+            "data": [
+                {"uid": "82", "aqi": "101", "lat": 11.874, "lon": 75.37, "station": {"name": "Thavakkara, Kannur"}},
+            ],
+        }
+
+    provider.http.get_json = fake_get_json
+    stations = _step(provider.get_stations(Location(city="Kozhikode", latitude=11.248, longitude=75.78)))
+    names = [s.name for s in stations]
+    assert "Palayam, Kozhikode, India" in names
+    assert "Thavakkara, Kannur" in names
+    palayam = next(s for s in stations if s.id == "12822")
+    assert palayam.available is False
+    assert palayam.aqi is None

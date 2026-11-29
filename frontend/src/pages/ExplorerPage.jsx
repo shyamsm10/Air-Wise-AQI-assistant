@@ -281,9 +281,13 @@ export function ExplorerPage({ city, coordinates, data, chooseCity }) {
                   >
                     <span className="font-semibold text-on-surface truncate">{st.name}</span>
                     <div className="flex items-center gap-2 shrink-0">
-                      {st.aqi != null && (
+                      {st.aqi != null ? (
                         <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary font-bold tabular-nums">
                           {st.aqi} AQI
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full bg-surface-container-highest text-outline font-bold">
+                          Offline
                         </span>
                       )}
                       <span className="text-on-surface-variant">
@@ -417,7 +421,12 @@ export function ExplorerPage({ city, coordinates, data, chooseCity }) {
                         {item.aqi}
                       </div>
                       <span className="label-sm text-on-surface-variant block truncate">
-                        {item.capital} • {item.station_summary?.station_count > 1 ? `${item.station_summary.station_count} stations` : item.category?.label}
+                        {item.capital} •{' '}
+                        {item.station_summary?.station_count > 1
+                          ? `${item.station_summary.station_count} stations`
+                          : item.station?.name
+                            ? `${item.station.name.split(',')[0]} (${item.station.distance_km ?? '?'} km)`
+                            : item.category?.label}
                       </span>
                     </motion.button>
                   )
@@ -465,8 +474,11 @@ export function ExplorerPage({ city, coordinates, data, chooseCity }) {
                     <div className="headline-md font-extrabold text-on-surface tabular-nums mt-1.5">
                       {item.aqi}
                     </div>
-                    <span className="label-sm text-on-surface-variant block">
-                      {item.category?.label} • {formatStandardLabel(item.standard)}
+                    <span className="label-sm text-on-surface-variant block truncate">
+                      {item.category?.label} •{' '}
+                      {item.station?.name
+                        ? `${item.station.name.split(',')[0]} (${item.station.distance_km ?? '--'} km)`
+                        : formatStandardLabel(item.standard)}
                     </span>
                   </button>
                 )

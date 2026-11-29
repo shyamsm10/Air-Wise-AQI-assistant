@@ -89,3 +89,44 @@ def test_air_quality_service_computes_city_average_across_nearby_waqi_stations()
     assert res.station_summary.max_aqi == 358
     assert res.station_summary.primary_station_aqi == 192
     assert res.aqi.sub_indices == {"pm2_5": 192, "pm10": 126}
+
+
+def test_air_quality_service_picks_single_nearest_regional_station_beyond_city_radius():
+    from datetime import datetime, timezone
+    from app.models.aqi import Location, Station
+    from app.services.aqi_service import AirQualityService
+
+    service = AirQualityService(Settings(waqi_token="demo-token"))
+    nearest_result = {
+        "source": "WAQI",
+        "station": Station(id="91", name="Urban, Chamarajanagar", latitude=11.92, longitude=76.94, source="WAQI", aqi=63),
+        "reported_aqi": 63,
+        "sub_indices": {"pm2_5": 63},
+        "dominant_pollutant": "pm25",
+        "observed_at": "2026-11-29T12:00:00+05:30",
+        "retrieved_at": datetime.now(timezone.utc),
+    }
+    bounds_stations = [
+        Station(id="12", name="Thavakkara, Kannur", latitude=11.87, longitude=75.37, source="WAQI", distance_km=82.6, aqi=101),
+        Station(id="91", name="Urban, Chamarajanagar", latitude=11.92, longitude=76.94, source="WAQI", distance_km=146.5, aqi=63),
+        Station(id="92", name="Corporation Ground, Thrissur", latitude=10.52, longitude=76.21, source="WAQI", distance_km=92.7, aqi=85),
+    ]
+
+    res = service._build_waqi_response(Location(city="Kozhikode", latitude=11.248, longitude=75.78), nearest_result, bounds_stations)
+    assert res is not None
+    assert res.station.name == "Thavakkara, Kannur"
+    assert res.station.distance_km == 82.6
+    assert res.aqi.value == 101
+    assert res.station_summary is not None
+    assert res.station_summary.station_count == 1
+    assert any("82.6 km away" in w for w in res.data_quality.warnings)
+
+
+def test_india_state_and_city_catalog_covers_every_state():
+    from app.services.india_locations import INDIA_LOCATIONS, STATE_CITIES
+
+    assert len(INDIA_LOCATIONS) >= 28
+    for state, capital in INDIA_LOCATIONS.items():
+        cities = STATE_CITIES.get(state)
+        assert cities and len(cities) >= 4, f"Missing multi-city list for {state}"
+        assert capital in cities

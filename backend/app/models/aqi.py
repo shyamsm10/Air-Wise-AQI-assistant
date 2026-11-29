@@ -48,6 +48,7 @@ class StationSpread(BaseModel):
     max_aqi: int | None = None
     primary_station_aqi: int | None = None
     radius_km: float | None = None
+    local_estimate_aqi: int | None = None
 
 
 class PollutantReading(BaseModel):
