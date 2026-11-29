@@ -4,76 +4,27 @@ AirWise is a calm, location-aware air-quality and weather assistant built with *
 
 ---
 
-## Key Features
+## Live Architecture Animation
 
-- **Source-Aware Telemetry Hierarchy:** Prioritizes official CPCB integrations when authorized, falls back to supplementary **WAQI multi-station bounds averaging** (computing city average, median, min–max station spread, and nearest station), and uses **Open-Meteo** atmospheric modeling + 72-hour hourly forecasts when ground station feeds are unavailable.
-- **Interactive `airwise.ai` Agent (WebGL + Framer Motion):**
-  - **Hero Orb (`AirWiseOrb`):** 60fps GLSL curved-ribbon emerald sphere (`idle` → `listening` → `search` → `answer`) with a morphing liquid-glass prompt bar (`s0` → `s2` checking pill → `s3` verified → `s4` unfolded frosted glass thread).
-  - **Floating 3D Jelly Mascot (`AirWiseBuddy`):** 3D dome-shaded WebGL emerald jelly droplet with cursor-tracking eyes, natural blinking, proactive toast greeting, and spring squash morph into a speech bubble when opened.
-- **Grounded GenAI Chat (`GroqLLMProvider`):** Uses Groq chat completions (`openai/gpt-oss-120b` with automatic model fallback) strictly grounded in live validated backend telemetry, with question-aware deterministic guidance when unconfigured.
-- **6 Core Views:** Landing (`/`), Live District Dashboard (`/dashboard`), Routines & Diurnal Advisory (`/routines`), India State & Station Mesh Explorer (`/explore`), `airwise.ai` Workspace (`/chat`), and Choice Impact Explorer (`/impact`).
+![AirWise Live End-to-End Architecture](docs/architecture-live.svg)
 
----
-
-## Project Architecture
+### Architecture Overview
 
 ```mermaid
-flowchart TB
-  subgraph Client["Frontend (React 18 + Vite + Tailwind v4 + Framer Motion + WebGL)"]
-    UI["Pages: Landing, Dashboard, Routines, Explorer, airwise.ai Chat, Impact"]
-    Buddy["Global Overlay: AirWiseBuddy + AgentWidget + AirWiseOrb"]
-    ApiClient["frontend/src/lib/api.js (/api boundary)"]
-    UI --> ApiClient
-    Buddy --> ApiClient
-  end
-
-  subgraph Backend["Backend (FastAPI - backend/app)"]
-    Routes["API Routes: aqi, weather, location, explorer, guidance, health"]
-    Container["Service Container & Cache (In-Memory / Redis)"]
-
-    subgraph Services["Domain Services"]
-      AQISvc["AirQualityService (CPCB -> WAQI Bounds Avg -> Open-Meteo)"]
-      WeatherSvc["WeatherService (OpenWeather -> Open-Meteo)"]
-      LocSvc["LocationService (Open-Meteo Geocode / Nominatim Reverse)"]
-      GuidSvc["GuidanceService (Routines, Impact, Safe Context, Fallbacks)"]
-      ValSvc["DataValidationService & CPCB NAQI Calculator"]
-    end
-
-    subgraph Providers["Modular Provider Adapters"]
-      CPCB["CPCBProvider"]
-      WAQI["WAQIProvider (geo + v2/map/bounds + iaqi)"]
-      OM["OpenMeteoProvider (current + 72h forecast)"]
-      OW["OpenWeatherProvider"]
-      Groq["GroqLLMProvider (with fallback models)"]
-    end
-
-    ApiClient --> Routes
-    Routes --> Container
-    Container --> AQISvc & WeatherSvc & LocSvc & GuidSvc
-    AQISvc --> ValSvc
-    AQISvc --> CPCB & WAQI & OM
-    WeatherSvc --> OW & OM
-    GuidSvc --> Groq
-  end
-
-  subgraph External["External APIs (Backend-Only Secrets via .env)"]
-    WAQIAPI["api.waqi.info"]
-    OMAPI["air-quality-api / geocoding-api.open-meteo.com"]
-    OWAPI["api.openweathermap.org"]
-    GroqAPI["api.groq.com/openai/v1/chat/completions"]
-  end
-
-  WAQI --> WAQIAPI
-  OM --> OMAPI
-  OW --> OWAPI
-  Groq --> GroqAPI
+flowchart LR
+  UI["React + Vite + WebGL UI (airwise.ai)"] --> API["/api/* Fetch Boundary (Zero Browser Keys)"]
+  API --> FastAPI["FastAPI Service Container & Cache"]
+  FastAPI --> CPCB["Rank 1: CPCB Authorized Station"]
+  FastAPI --> WAQI["Rank 2: WAQI Bounds City Average"]
+  FastAPI --> OM["Rank 3: Open-Meteo Model + 72h Forecast"]
+  FastAPI --> Weather["WeatherService (OpenWeather -> Open-Meteo)"]
+  FastAPI --> LLM["GroqLLMProvider (openai/gpt-oss-120b + Fallback)"]
 ```
 
-### Design Boundaries
-
-- **Backend owns all secrets & calculations:** Browser code never holds API keys or calculates AQI sub-indices.
-- **Single-origin production serving:** When `frontend/dist` exists, FastAPI (`backend/app/main.py`) automatically mounts `/assets` and serves `index.html` for all frontend routes.
-- **Honest provenance:** Model estimates (`ESTIMATED`), supplementary WAQI station averages/sub-indices (`PARTIAL` / `STALE`), and authorized CPCB readings (`VALID`) are always distinguished cleanly.
+- **Backend owns all secrets & calculations:** Browser code never stores API keys or computes CPCB indices; FastAPI handles `.env` secrets, validation, and TTL caching (`In-Memory` or optional `Redis`).
+- **Source-Aware Telemetry Cascade:** Official authorized CPCB stations take top priority → supplementary **WAQI `v2/map/bounds` multi-station averaging** (`city_average`, `city_median`, `min–max` spread, and nearest station) → **Open-Meteo** model estimates (`ESTIMATED`) when ground feeds are unavailable.
+- **Interactive `airwise.ai` Agent:** Combines a 60fps WebGL luminous ribbon sphere (`AirWiseOrb`) with a 3D dome-shaded floating emerald jelly mascot (`AirWiseBuddy`) grounded strictly in live backend telemetry via Groq (`openai/gpt-oss-120b` + automatic model fallback) or question-aware deterministic guidance.
+- **Single-Origin Production Serving:** When `frontend/dist` exists, FastAPI (`backend/app/main.py`) mounts `/assets` and serves `index.html` alongside `/api/*`.
 
 ---
 
@@ -81,53 +32,42 @@ flowchart TB
 
 ```text
 .
-├── .env.example                 # Environment variable template (copy to .env)
-├── .gitignore                   # Excludes .env, node_modules, __pycache__, dist
-├── Dockerfile                   # Multi-stage Node + Python production container
-├── render.yaml                  # Render Blueprint for one-click full-stack deploy
-├── vercel.json                  # Vercel Services (Beta) config for Vite frontend + FastAPI backend
-├── README.md
+├── .env.example                    # Environment variable template (copy to .env)
+├── .gitignore                      # Excludes .env, node_modules, __pycache__, dist
+├── Dockerfile                      # Multi-stage Node 20 + Python 3.12 container
+├── render.yaml                     # Render Blueprint for full-stack deployment
+├── vercel.json                     # Vercel Services (Beta): Vite frontend + FastAPI backend
+├── docs/
+│   └── architecture-live.svg       # Animated live architecture & telemetry diagram
 ├── backend/
-│   ├── METHODOLOGY.md           # CPCB NAQI breakpoints, validation & precedence rules
-│   ├── requirements.txt         # FastAPI, Uvicorn, HTTPX, Pydantic, Pytest, Redis
-│   ├── server.py                # Dev/production entry point (127.0.0.1:8000, reload=True)
+│   ├── METHODOLOGY.md              # CPCB NAQI formulas, precedence & validation rules
+│   ├── requirements.txt            # Python dependencies
+│   ├── server.py                   # Entry point (127.0.0.1:8000, reload=True)
 │   ├── app/
-│   │   ├── main.py              # FastAPI app, CORS, error handlers & SPA static mount
-│   │   ├── utils_geo.py         # Haversine distance utility
-│   │   ├── api/routes/          # aqi.py, weather.py, location.py, explorer.py, guidance.py, health.py
-│   │   ├── calculations/        # cpcb_aqi.py (India CPCB NAQI sub-index formulas)
-│   │   ├── core/                # config.py (.env loader), exceptions.py, logging.py
-│   │   ├── models/              # aqi.py (Location, Station, StationSpread, AQIResponse)
-│   │   ├── providers/           # base.py, cpcb.py, waqi.py, openmeteo.py, openweather.py, groq.py, notifications.py
-│   │   └── services/            # container.py, aqi_service.py, weather_service.py, location_service.py,
-│   │                            # guidance_service.py, data_validation_service.py, cache_service.py, india_locations.py
-│   └── tests/                   # Unit tests (test_api, test_aqi_calculation, test_data_validation,
-│                                # test_provider_adapters, test_station_matching)
+│   │   ├── main.py                 # FastAPI app, CORS, error handling & SPA static mount
+│   │   ├── utils_geo.py            # Haversine distance calculation
+│   │   ├── api/routes/             # aqi, weather, location, explorer, guidance, health
+│   │   ├── calculations/           # cpcb_aqi.py (India CPCB NAQI sub-indices)
+│   │   ├── core/                   # config.py (.env loader), exceptions.py, logging.py
+│   │   ├── models/                 # aqi.py (Location, Station, StationSpread, AQIResponse)
+│   │   ├── providers/              # base, cpcb, waqi, openmeteo, openweather, groq, notifications
+│   │   └── services/               # container, aqi_service, weather_service, location_service,
+│   │                               # guidance_service, data_validation_service, cache_service,
+│   │                               # india_locations
+│   └── tests/                      # Pytest suite (API, NAQI math, validation, providers, geo)
 └── frontend/
     ├── index.html
-    ├── package.json             # React 18, Vite 6, Tailwind CSS v4, Framer Motion, Lucide Icons
-    ├── vite.config.js           # Proxies /api/* -> http://127.0.0.1:8000 in dev
+    ├── package.json                # React 18, Vite 6, Tailwind CSS v4, Framer Motion, Lucide
+    ├── vite.config.js              # Proxies /api/* -> http://127.0.0.1:8000 in development
     └── src/
-        ├── App.jsx              # Routes, global state, MotionConfig reducedMotion="user"
-        ├── airwise.css          # Theme tokens, typography utilities, scrollbar helpers
-        ├── lib/
-        │   ├── api.js           # Typed fetch wrapper for all backend endpoints
-        │   └── airwise.js       # Routes, household/commute profiles, tone & provenance helpers
-        ├── components/
-        │   ├── AirWiseOrb.jsx   # WebGL luminous curved-ribbon 3D sphere (+ Canvas2D fallback)
-        │   ├── AirWiseBuddy.jsx # WebGL 3D dome-shaded emerald jelly mascot + eye tracking
-        │   ├── AgentWidget.jsx  # Floating AirWiseBuddy + proactive toast + glass chat drawer
-        │   ├── MotionPrimitives.jsx # Shared springs, easing curves, stagger & mist backdrop
-        │   ├── Navbar.jsx, Footer.jsx, CitySearchConsole.jsx, AqiSpectrumBar.jsx,
-        │   │   DiurnalForecastCard.jsx, AnimatedNumber.jsx
-        │   └── ui/              # badge.jsx, button.jsx, card.jsx, input.jsx
-        └── pages/
-            ├── LandingPage.jsx
-            ├── DashboardPage.jsx
-            ├── RoutinesPage.jsx
-            ├── ExplorerPage.jsx
-            ├── ChatPage.jsx     # airwise.ai hero orb -> checking pill -> glass panel morph
-            └── ImpactPage.jsx
+        ├── App.jsx                 # 6 routes & MotionConfig reducedMotion="user"
+        ├── airwise.css             # Emerald theme tokens, typography & scrollbar utilities
+        ├── lib/                    # api.js (typed fetch boundary) & airwise.js (helpers)
+        ├── components/             # AirWiseOrb, AirWiseBuddy, AgentWidget,
+        │                           # LiveArchitectureFlow, MotionPrimitives, Navbar,
+        │                           # CitySearchConsole, AqiSpectrumBar, DiurnalForecastCard
+        └── pages/                  # LandingPage, DashboardPage, RoutinesPage, ExplorerPage,
+                                    # ChatPage (airwise.ai), ImpactPage
 ```
 
 ---
@@ -147,14 +87,12 @@ Copy `.env.example` into `.env` (or `backend/.env`):
 Copy-Item .env.example .env
 ```
 
-Available variables in [.env.example](.env.example):
-
-| Variable | Default / Required | Description |
+| Variable | Default / Required | Purpose |
 | :--- | :--- | :--- |
-| `AIRWISE_ENV` | `development` | Environment identifier |
-| `GROQ_API_KEY` | Optional (`""`) | Enables live AI responses via Groq (falls back to question-aware deterministic guidance when unset) |
-| `GROQ_MODEL` | `openai/gpt-oss-120b` | Primary Groq chat model (automatically falls back across supported chat models if unavailable) |
-| `WAQI_API_TOKEN` | Optional (`""`) | Enables supplementary WAQI nearest-station + `map/bounds` city-average monitoring data |
+| `AIRWISE_ENV` | `development` | Environment label |
+| `GROQ_API_KEY` | Optional (`""`) | Enables live `airwise.ai` responses via Groq (falls back to question-aware guidance when blank) |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | Primary Groq chat model with automatic fallback across supported models |
+| `WAQI_API_TOKEN` | Optional (`""`) | Enables live WAQI nearest-station + `v2/map/bounds` city-average station readings |
 | `OPENWEATHER_API_KEY` | Optional (`""`) | Enables OpenWeatherMap current meteorology (falls back to Open-Meteo weather) |
 | `CPCB_API_BASE_URL` | Optional (`""`) | Authorized CPCB endpoint base URL |
 | `CPCB_API_TOKEN` | Optional (`""`) | Authorized CPCB bearer/API token |
@@ -164,31 +102,30 @@ Available variables in [.env.example](.env.example):
 
 ## How to Run Locally
 
-### Option 1: Development Mode (Hot Reload on 2 Terminals)
+### Option 1: Development Mode (2 Terminals with Hot Reload)
 
-1. **Install backend & frontend dependencies:**
-   ```powershell
-   python -m pip install -r backend/requirements.txt
-   cd frontend
-   npm install
-   cd ..
-   ```
+```powershell
+# 1. Install dependencies
+python -m pip install -r backend/requirements.txt
+cd frontend
+npm install
+cd ..
+```
 
-2. **Terminal 1 — Start the FastAPI backend (`http://127.0.0.1:8000`):**
-   ```powershell
-   python backend/server.py
-   ```
+```powershell
+# 2. Terminal 1 — Start FastAPI backend (http://127.0.0.1:8000)
+python backend/server.py
+```
 
-3. **Terminal 2 — Start the Vite frontend (`http://localhost:5173`):**
-   ```powershell
-   cd frontend
-   npm run dev
-   ```
-   Open `http://localhost:5173`. Vite automatically proxies `/api/*` requests to `http://127.0.0.1:8000`.
+```powershell
+# 3. Terminal 2 — Start Vite dev server (http://localhost:5173)
+cd frontend
+npm run dev
+```
+
+Open `http://localhost:5173`. Vite proxies `/api/*` requests to `http://127.0.0.1:8000`.
 
 ### Option 2: Single-Origin Production Mode (One Port)
-
-Build the React bundle first, then let FastAPI serve both the API and `frontend/dist`:
 
 ```powershell
 cd frontend
@@ -198,9 +135,9 @@ cd ..
 python backend/server.py
 ```
 
-Open `http://127.0.0.1:8000`.
+Open `http://127.0.0.1:8000` (FastAPI serves both `/api/*` and `frontend/dist`).
 
-### Option 3: Run with Docker
+### Option 3: Docker Container
 
 ```powershell
 docker build -t airwise .
@@ -209,13 +146,11 @@ docker run --rm -p 8000:8000 --env-file .env airwise
 
 ---
 
-## Running Tests
+## Running Tests & Verification
 
 ```powershell
 python -m pytest backend/tests -v
 ```
-
-Frontend production bundle check:
 
 ```powershell
 cd frontend
@@ -228,43 +163,33 @@ npm run build
 
 | Endpoint | Method | Description |
 | :--- | :--- | :--- |
-| `/api/health` | `GET` | Service status and source-aware architecture info |
+| `/api/health` | `GET` | Service status and architecture metadata |
 | `/api/aqi?city=Delhi&refresh=false` | `GET` | Current AQI, station spread summary, WAQI `sub_indices` / pollutants, and warnings |
-| `/api/weather?city=Delhi` | `GET` | Local weather (`OpenWeatherMap` or `Open-Meteo`) |
+| `/api/weather?city=Delhi` | `GET` | Current weather (`OpenWeatherMap` or `Open-Meteo`) |
 | `/api/location?latitude=...&longitude=...` | `GET` | Reverse geocoding for browser GPS |
-| `/api/current?latitude=...&longitude=...` | `GET` | Combined live AQI + weather payload |
-| `/api/aqi/states` | `GET` | Indian state capital overview with multi-station metadata |
+| `/api/current?latitude=...&longitude=...` | `GET` | Combined AQI + weather payload |
+| `/api/aqi/states` | `GET` | Indian state capital readings & station counts |
 | `/api/aqi/cities?state=Delhi` | `GET` | Cities within a selected state |
-| `/api/aqi/search?q=Pune` | `GET` | Geocoded Indian locality autocomplete |
-| `/api/chat`, `/api/agent` | `POST` | Grounded AI Q&A (`airwise.ai` workspace & floating buddy) |
-| `/api/routine` | `POST` | Daily routines, indoor air steps & low-emission alternatives |
-| `/api/impact` | `POST` | Exposure, household air & environmental impact explanation for a chosen action |
-| `/api/v2/aqi/current` | `GET` | Normalized v2 AQI schema with provenance & alternatives |
-| `/api/v2/aqi/nearby-stations` | `GET` | Nearby CPCB/WAQI stations within radius with distance & live AQI |
-| `/api/v2/aqi/forecast` | `GET` | 72-hour hourly Open-Meteo `us_aqi`, `pm2_5`, and `pm10` forecast |
-| `/api/v2/aqi/sources` | `GET` | Active & unconfigured backend provider adapters |
+| `/api/aqi/search?q=Pune` | `GET` | Geocoded Indian city autocomplete |
+| `/api/chat`, `/api/agent` | `POST` | Grounded GenAI Q&A (`airwise.ai` page & floating buddy) |
+| `/api/routine` | `POST` | Tailored daily protocols, indoor air steps & low-emission alternatives |
+| `/api/impact` | `POST` | Exposure, household air & environmental impact analysis |
+| `/api/v2/aqi/current` | `GET` | Normalized v2 AQI schema with provenance |
+| `/api/v2/aqi/nearby-stations` | `GET` | Nearby stations within radius with distance & live AQI |
+| `/api/v2/aqi/forecast` | `GET` | 72-hour Open-Meteo hourly forecast |
+| `/api/v2/aqi/sources` | `GET` | Active & unconfigured backend adapters |
 
 ---
 
-## Deploying Live (Free Cloud Hosting)
+## Deploying Live
 
-Because AirWise includes a Python FastAPI backend that protects your API keys, deploy it on a full-stack host (GitHub Pages alone only serves static HTML/JS):
+### Vercel (`vercel.json` Services — Beta)
+1. Import `shyamsm10/Air-Wise-AQI-assistant` into Vercel (`vercel.json` pairs the Vite `frontend` service and FastAPI `backend` service under one URL).
+2. Add `GROQ_API_KEY`, `GROQ_MODEL`, `WAQI_API_TOKEN`, and `OPENWEATHER_API_KEY` in Project Environment Variables.
 
-### Deploy via Vercel (`vercel.json` Services — Beta)
-
-1. Push this repository to **GitHub** (`https://github.com/shyamsm10/Air-Wise-AQI-assistant`).
-2. Import the repository on **Vercel** (`vercel.json` configures the Vite `frontend` service and FastAPI `backend` service together under one deployment).
-3. Set `GROQ_API_KEY`, `GROQ_MODEL`, `WAQI_API_TOKEN`, and `OPENWEATHER_API_KEY` in Vercel Project Environment Variables.
-
-### Deploy via Render (`render.yaml` Blueprint)
-
-1. Push this repository to **GitHub** (public or private).
-2. Sign in to [Render](https://render.com) → **New +** → **Blueprint**, connect your GitHub repository, and select `render.yaml`.
-3. When prompted for environment variables (`sync: false`), enter your `GROQ_API_KEY`, `WAQI_API_TOKEN`, and `OPENWEATHER_API_KEY`.
-4. Render builds `frontend/dist`, launches `uvicorn app.main:app`, and gives you a live `https://<your-app>.onrender.com` URL.
-
-*(You can also deploy the included `Dockerfile` directly on **Railway**, **Koyeb**, or **Fly.io**.)*
+### Render (`render.yaml` Blueprint)
+1. In [Render](https://render.com), choose **New + → Blueprint**, connect this repository (`render.yaml`), and enter your secret keys (`GROQ_API_KEY`, `WAQI_API_TOKEN`, `OPENWEATHER_API_KEY`).
 
 ---
 
-AirWise provides general educational air-quality information and is not medical advice.
+AirWise provides educational air-quality information and is not medical advice.

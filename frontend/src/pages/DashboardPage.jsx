@@ -26,6 +26,7 @@ import { AnimatedNumber } from '../components/AnimatedNumber'
 import { AqiSpectrumBar } from '../components/AqiSpectrumBar'
 import { CitySearchConsole } from '../components/CitySearchConsole'
 import { DiurnalForecastCard } from '../components/DiurnalForecastCard'
+import { LiveArchitectureFlow } from '../components/LiveArchitectureFlow'
 import { FIGMA_EASE, SMART_SPRING } from '../components/MotionPrimitives'
 import { api } from '../lib/api'
 import {
@@ -741,6 +742,8 @@ export function DashboardPage({
             AirWise checks authorized CPCB stations first, supplementary WAQI stations second, and clearly labels Open-Meteo model estimates when ground stations are unavailable.
           </p>
         </div>
+
+        <LiveArchitectureFlow aqi={aqi} weather={weather} sourcesInfo={sourcesInfo} city={displayCity} />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-5 p-6 rounded-2xl bg-surface-container-lowest border border-surface-container flex flex-col gap-4">
