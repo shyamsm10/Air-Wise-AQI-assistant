@@ -85,6 +85,7 @@ flowchart TB
 ├── .gitignore                   # Excludes .env, node_modules, __pycache__, dist
 ├── Dockerfile                   # Multi-stage Node + Python production container
 ├── render.yaml                  # Render Blueprint for one-click full-stack deploy
+├── vercel.json                  # Vercel Services (Beta) config for Vite frontend + FastAPI backend
 ├── README.md
 ├── backend/
 │   ├── METHODOLOGY.md           # CPCB NAQI breakpoints, validation & precedence rules
@@ -248,6 +249,12 @@ npm run build
 ## Deploying Live (Free Cloud Hosting)
 
 Because AirWise includes a Python FastAPI backend that protects your API keys, deploy it on a full-stack host (GitHub Pages alone only serves static HTML/JS):
+
+### Deploy via Vercel (`vercel.json` Services — Beta)
+
+1. Push this repository to **GitHub** (`https://github.com/shyamsm10/Air-Wise-AQI-assistant`).
+2. Import the repository on **Vercel** (`vercel.json` configures the Vite `frontend` service and FastAPI `backend` service together under one deployment).
+3. Set `GROQ_API_KEY`, `GROQ_MODEL`, `WAQI_API_TOKEN`, and `OPENWEATHER_API_KEY` in Vercel Project Environment Variables.
 
 ### Deploy via Render (`render.yaml` Blueprint)
 
