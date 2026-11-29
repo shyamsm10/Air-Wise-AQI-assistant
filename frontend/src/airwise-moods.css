@@ -1,0 +1,25 @@
+/* Stitch AQI status tone utilities and gentle atmospheric surface accents. */
+.aqi-chip-good {
+  background-color: #d1fae5;
+  color: #065f46;
+}
+
+.aqi-chip-moderate {
+  background-color: #fef3c7;
+  color: #92400e;
+}
+
+.aqi-chip-unhealthy {
+  background-color: #ffedd5;
+  color: #9a3412;
+}
+
+.aqi-chip-very-unhealthy {
+  background-color: #fee2e2;
+  color: #991b1b;
+}
+
+.aqi-chip-hazardous {
+  background-color: #f3e8ff;
+  color: #5b21b6;
+}

@@ -1,0 +1,5 @@
+INDIA_LOCATIONS = {
+    "Andhra Pradesh": "Vijayawada", "Arunachal Pradesh": "Itanagar", "Assam": "Guwahati", "Bihar": "Patna", "Chhattisgarh": "Raipur", "Goa": "Panaji", "Gujarat": "Ahmedabad", "Haryana": "Chandigarh", "Himachal Pradesh": "Shimla", "Jharkhand": "Ranchi", "Karnataka": "Bengaluru", "Kerala": "Thiruvananthapuram", "Madhya Pradesh": "Bhopal", "Maharashtra": "Mumbai", "Manipur": "Imphal", "Meghalaya": "Shillong", "Mizoram": "Aizawl", "Nagaland": "Kohima", "Odisha": "Bhubaneswar", "Punjab": "Chandigarh", "Rajasthan": "Jaipur", "Sikkim": "Gangtok", "Tamil Nadu": "Chennai", "Telangana": "Hyderabad", "Tripura": "Agartala", "Uttar Pradesh": "Lucknow", "Uttarakhand": "Dehradun", "West Bengal": "Kolkata", "Delhi": "Delhi",
+}
+
+STATE_CITIES = {"Delhi": ["Delhi", "Noida", "Gurugram", "Faridabad"], "Maharashtra": ["Mumbai", "Pune", "Nagpur", "Nashik"], "Karnataka": ["Bengaluru", "Mysuru", "Mangaluru", "Hubballi"], "Tamil Nadu": ["Chennai", "Coimbatore", "Madurai", "Tiruchirappalli"], "West Bengal": ["Kolkata", "Siliguri", "Howrah", "Durgapur"]}

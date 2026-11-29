@@ -1,0 +1,254 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timezone
+import logging
+import statistics
+
+from app.calculations.cpcb_aqi import calculate_india_aqi
+from app.core.config import Settings
+from app.models.aqi import (
+    AQIResponse,
+    AQIValue,
+    DataQuality,
+    DataQualityStatus,
+    Location,
+    SourceType,
+    Station,
+    StationSpread,
+)
+from app.providers.cpcb import CPCBProvider
+from app.providers.openmeteo import OpenMeteoProvider
+from app.providers.waqi import WAQIProvider
+from app.services.cache_service import cache
+from app.services.data_validation_service import DataValidationService
+from app.utils_geo import haversine_km
+
+logger = logging.getLogger(__name__)
+
+
+class AirQualityService:
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.cpcb = CPCBProvider(settings)
+        self.waqi = WAQIProvider(settings)
+        self.openmeteo = OpenMeteoProvider(settings)
+        self.validator = DataValidationService(settings.station_max_age_minutes)
+
+    async def for_location(self, location: Location, force: bool = False) -> AQIResponse:
+        key = f"aqi:v2:{location.latitude:.4f}:{location.longitude:.4f}"
+        response, metadata = await cache.get_or_load(
+            key,
+            self.settings.cache_aqi_seconds,
+            lambda: self._load(location),
+            force,
+            encode=lambda item: item.model_dump(mode="json"),
+            decode=AQIResponse.model_validate,
+        )
+        return response.model_copy(update={"cache": metadata})
+
+    async def _load(self, location: Location) -> AQIResponse:
+        official = await self._official_cpcb(location)
+        if official:
+            return official
+        waqi = await self._waqi(location)
+        estimate = await self._estimate(location)
+        if waqi:
+            waqi.alternatives = [estimate.data_quality]
+            return waqi
+        return estimate
+
+    async def _official_cpcb(self, location: Location) -> AQIResponse | None:
+        try:
+            stations = await self.cpcb.get_stations(location)
+        except Exception as error:
+            logger.warning("cpcb_station_lookup_failed error=%s", type(error).__name__)
+            return None
+        candidates = []
+        for station in stations:
+            distance = haversine_km(location.latitude, location.longitude, station.latitude, station.longitude)
+            candidates.append(station.model_copy(update={"distance_km": round(distance, 2)}))
+        candidates.sort(key=lambda station: station.distance_km or float("inf"))
+        for station in candidates:
+            if not station.available or (station.distance_km or float("inf")) > self.settings.station_max_acceptable_distance_km:
+                continue
+            try:
+                readings = await self.cpcb.get_station_readings(station)
+            except Exception as error:
+                logger.warning("cpcb_readings_failed station=%s error=%s", station.id, type(error).__name__)
+                continue
+            status, valid, warnings = self.validator.validate_cpcb_readings(readings)
+            concentrations = {reading.pollutant.lower(): reading.concentration for reading in valid if reading.concentration is not None}
+            calculation = calculate_india_aqi(concentrations)
+            if status == DataQualityStatus.VALID and calculation.sufficient:
+                observed_at = max(reading.observed_at for reading in valid if reading.observed_at)
+                return AQIResponse(
+                    location=location,
+                    aqi=AQIValue(
+                        value=calculation.value,
+                        standard="INDIA_CPCB",
+                        category=calculation.category,
+                        dominant_pollutant=calculation.dominant_pollutant,
+                        sub_indices=calculation.sub_indices,
+                    ),
+                    station=station,
+                    pollutants=valid,
+                    data_quality=DataQuality(
+                        status=status,
+                        source="CPCB",
+                        source_type=SourceType.MONITORING_STATION,
+                        observed_at=observed_at,
+                        retrieved_at=datetime.now(timezone.utc),
+                        warnings=warnings,
+                    ),
+                )
+        return None
+
+    async def _waqi(self, location: Location) -> AQIResponse | None:
+        if not self.waqi.token:
+            return None
+        nearest_task = self.waqi.get_location_reading(location)
+        bounds_task = self.waqi.get_nearby_bounds_stations(location)
+        nearest_res, bounds_res = await asyncio.gather(nearest_task, bounds_task, return_exceptions=True)
+
+        if isinstance(nearest_res, Exception):
+            logger.warning("waqi_lookup_failed error=%s", type(nearest_res).__name__)
+            result = None
+        else:
+            result = nearest_res
+
+        nearby_stations: list[Station] = [] if isinstance(bounds_res, Exception) else (bounds_res or [])
+        return self._build_waqi_response(location, result, nearby_stations)
+
+    def _build_waqi_response(
+        self,
+        location: Location,
+        result: dict | None,
+        nearby_stations: list[Station],
+    ) -> AQIResponse | None:
+        if (not result or result.get("reported_aqi") is None) and not nearby_stations:
+            return None
+
+        if result and result.get("station"):
+            station: Station = result["station"]
+            station = station.model_copy(
+                update={
+                    "distance_km": round(
+                        haversine_km(location.latitude, location.longitude, station.latitude, station.longitude), 2
+                    )
+                }
+            )
+            primary_aqi = result.get("reported_aqi")
+            observed = _parse_time(result.get("observed_at"))
+            retrieved = result["retrieved_at"]
+            sub_indices = result.get("sub_indices") or {}
+            dominant = result.get("dominant_pollutant")
+        else:
+            station = nearby_stations[0]
+            primary_aqi = station.aqi
+            observed = None
+            retrieved = datetime.now(timezone.utc)
+            sub_indices = {}
+            dominant = None
+
+        station_values = [st.aqi for st in nearby_stations if st.aqi is not None]
+        if len(station_values) >= 2:
+            city_avg = round(sum(station_values) / len(station_values))
+            city_med = round(statistics.median(station_values))
+            min_aqi = min(station_values)
+            max_aqi = max(station_values)
+            effective_aqi = city_avg
+            summary = StationSpread(
+                station_count=len(station_values),
+                city_average=city_avg,
+                city_median=city_med,
+                min_aqi=min_aqi,
+                max_aqi=max_aqi,
+                primary_station_aqi=primary_aqi,
+                radius_km=28.0,
+            )
+            warnings = [
+                f"City average ({city_avg} AQI) across {len(station_values)} nearby WAQI stations "
+                f"(spread {min_aqi}–{max_aqi}; nearest station {station.name} is {primary_aqi} AQI).",
+                "WAQI is supplementary; its source-reported index is not asserted to be CPCB NAQI.",
+            ]
+        else:
+            effective_aqi = primary_aqi
+            summary = StationSpread(
+                station_count=1,
+                city_average=primary_aqi,
+                city_median=primary_aqi,
+                min_aqi=primary_aqi,
+                max_aqi=primary_aqi,
+                primary_station_aqi=primary_aqi,
+                radius_km=28.0,
+            )
+            warnings = ["WAQI is supplementary; its source-reported index is not asserted to be CPCB NAQI."]
+
+        if station.distance_km and station.distance_km > self.settings.station_max_preferred_distance_km:
+            warnings.append(f"Nearest available WAQI station is {station.distance_km} km away.")
+
+        status = (
+            DataQualityStatus.STALE
+            if observed and (datetime.now(timezone.utc) - observed).total_seconds() > self.settings.station_max_age_minutes * 60
+            else DataQualityStatus.PARTIAL
+        )
+
+        return AQIResponse(
+            location=location,
+            aqi=AQIValue(
+                value=effective_aqi,
+                standard="WAQI_SOURCE_REPORTED",
+                dominant_pollutant=dominant,
+                sub_indices=sub_indices,
+            ),
+            station=station,
+            station_summary=summary,
+            data_quality=DataQuality(
+                status=status,
+                source="WAQI",
+                source_type=SourceType.MONITORING_STATION,
+                observed_at=observed,
+                retrieved_at=retrieved,
+                warnings=warnings,
+            ),
+        )
+
+    async def _estimate(self, location: Location) -> AQIResponse:
+        try:
+            result = await self.openmeteo.get_location_reading(location)
+        except Exception as error:
+            return AQIResponse(
+                location=location,
+                aqi=AQIValue(value=None, standard="UNAVAILABLE"),
+                data_quality=DataQuality(
+                    status=DataQualityStatus.UNAVAILABLE,
+                    source="Open-Meteo",
+                    source_type=SourceType.MODEL_ESTIMATE,
+                    retrieved_at=datetime.now(timezone.utc),
+                    warnings=[f"No station or model data is currently available ({type(error).__name__})."],
+                ),
+            )
+        return AQIResponse(
+            location=location,
+            aqi=AQIValue(value=result.get("reported_aqi"), standard="US_EPA_AQI_MODEL"),
+            pollutants=result["pollutants"],
+            data_quality=DataQuality(
+                status=DataQualityStatus.ESTIMATED,
+                source="Open-Meteo",
+                source_type=SourceType.MODEL_ESTIMATE,
+                observed_at=_parse_time(result.get("observed_at")),
+                retrieved_at=result["retrieved_at"],
+                warnings=["This is a model estimate, not an official CPCB monitoring-station AQI."],
+            ),
+        )
+
+
+def _parse_time(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return result if result.tzinfo else result.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
