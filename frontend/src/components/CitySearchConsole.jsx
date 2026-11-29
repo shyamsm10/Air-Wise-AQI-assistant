@@ -84,6 +84,9 @@ export function CitySearchConsole({
           <Search size={19} className="absolute left-4 text-outline pointer-events-none" aria-hidden="true" />
           <input
             type="text"
+            role="combobox"
+            aria-expanded={open && suggestions.length > 0}
+            aria-autocomplete="list"
             aria-label="Enter district or city"
             value={value}
             onChange={e => setValue(e.target.value)}
@@ -139,6 +142,7 @@ export function CitySearchConsole({
               <button
                 type="button"
                 role="option"
+                aria-selected="false"
                 key={`${item.name}-${item.latitude}-${item.longitude}`}
                 onClick={() => pick(item)}
                 className="w-full px-4 py-3 text-left hover:bg-surface-container-low flex items-center justify-between gap-3 border-b border-surface-container-low last:border-b-0 cursor-pointer transition-colors"

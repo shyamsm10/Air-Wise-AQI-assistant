@@ -3,37 +3,31 @@ import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertTriangle,
   Car,
-  CheckCircle2,
   Clock,
   Compass,
-  Droplets,
   Home,
   Info,
   Leaf,
   Loader2,
   MapPin,
-  Radio,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   Sun,
-  Thermometer,
-  Unplug,
-  Wind,
   X,
 } from 'lucide-react'
 import { AnimatedNumber } from '../components/AnimatedNumber'
 import { AqiSpectrumBar } from '../components/AqiSpectrumBar'
 import { CitySearchConsole } from '../components/CitySearchConsole'
+import { DashboardAtmosphereCard } from '../components/DashboardAtmosphereCard'
+import { DashboardProvenanceSection } from '../components/DashboardProvenanceSection'
 import { DiurnalForecastCard } from '../components/DiurnalForecastCard'
-import { LiveArchitectureFlow } from '../components/LiveArchitectureFlow'
 import { FIGMA_EASE, SMART_SPRING } from '../components/MotionPrimitives'
 import { api } from '../lib/api'
 import {
   COMMUTE_MODES,
   HOUSEHOLD_PROFILES,
   POLLUTANT_META,
-  compassDirection,
   formatObservedTime,
   formatRelativeAge,
   formatStandardLabel,
@@ -391,128 +385,7 @@ export function DashboardPage({
         </div>
 
         {/* Right: Atmospheric Dynamics & Boundary Layer Card + Midday Relief Banner (5 cols) */}
-        <div className="lg:col-span-5 flex flex-col gap-4">
-          <div className="bg-surface-container-lowest rounded-2xl p-6 shadow-sm border border-surface-container flex flex-col justify-between flex-1 gap-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Wind size={19} className="text-secondary" aria-hidden="true" />
-                <span className="label-md text-secondary font-bold uppercase tracking-wider">
-                  Atmospheric Dynamics
-                </span>
-              </div>
-              <span className="label-sm text-on-surface-variant bg-surface-container-high px-2.5 py-0.5 rounded-full">
-                {windSpeed < 9 ? 'Stagnant Air' : 'Active Mixing'}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="bg-surface-container-low p-3.5 rounded-xl flex flex-col">
-                <span className="label-sm text-on-surface-variant">Surface Temp</span>
-                <span className="headline-md text-on-surface font-semibold mt-0.5 tabular-nums flex items-center gap-1">
-                  <Thermometer size={17} className="text-primary" aria-hidden="true" />
-                  {weather?.temperature ?? '--'}°C
-                </span>
-                <span className="label-sm text-on-surface-variant">
-                  Feels like {weather?.feels_like ?? '--'}°C
-                </span>
-              </div>
-
-              <div className="bg-surface-container-low p-3.5 rounded-xl flex flex-col">
-                <span className="label-sm text-on-surface-variant">Wind Speed</span>
-                <span className="headline-md text-on-surface font-semibold mt-0.5 tabular-nums">
-                  {windSpeed} <span className="text-sm font-normal">km/h</span>
-                </span>
-                <span className={`label-sm ${windSpeed < 9 ? 'text-error' : 'text-tertiary'}`}>
-                  {compassDirection(weather?.wind_deg)} • {windSpeed < 9 ? 'Low dispersion' : 'Good mixing'}
-                </span>
-              </div>
-
-              <div className="bg-surface-container-low p-3.5 rounded-xl flex flex-col">
-                <span className="label-sm text-on-surface-variant">Rel. Humidity</span>
-                <span className="headline-md text-on-surface font-semibold mt-0.5 tabular-nums flex items-center gap-1">
-                  <Droplets size={17} className="text-secondary" aria-hidden="true" />
-                  {weather?.humidity ?? '--'}%
-                </span>
-                <span className="label-sm text-on-surface-variant">{weather?.condition || 'Clear'}</span>
-              </div>
-
-              <div className="bg-surface-container-low p-3.5 rounded-xl flex flex-col">
-                <span className="label-sm text-on-surface-variant">Weather Source</span>
-                <span className="headline-sm text-secondary font-semibold mt-1">
-                  {weather?.source || 'Open-Meteo'}
-                </span>
-                <span className="label-sm text-on-surface-variant">Local meteorology</span>
-              </div>
-            </div>
-
-            {/* Boundary Layer Dispersion Visualizer */}
-            <div className="bg-surface-container-low/70 rounded-xl p-3 flex flex-col gap-1.5">
-              <div className="flex justify-between items-center label-sm">
-                <span className="text-on-surface-variant">Surface Dispersion Condition</span>
-                <span className="text-primary font-semibold">
-                  {windSpeed < 9 ? 'Calm / Trapping Risk' : 'Ventilated Air Flow'}
-                </span>
-              </div>
-              <svg className="w-full h-11 text-primary" fill="none" viewBox="0 0 340 46" aria-hidden="true">
-                <line stroke="currentColor" strokeOpacity="0.3" strokeWidth="2" x1="0" x2="340" y1="42" y2="42" />
-                <motion.path
-                  d="M0,13 Q85,10 170,15 T340,12"
-                  stroke="currentColor"
-                  strokeDasharray="3 3"
-                  strokeWidth="2"
-                  initial={{ pathLength: 0.4, opacity: 0.4 }}
-                  animate={{ pathLength: 1, opacity: 1 }}
-                  transition={{ duration: 1.2, ease: FIGMA_EASE }}
-                />
-                <rect fill="currentColor" fillOpacity="0.08" height="27" width="340" x="0" y="15" />
-                {[
-                  { cx: 55, cy: 28, r: 2, op: 0.45, dx: 12, dur: 5.5 },
-                  { cx: 135, cy: 24, r: 2, op: 0.55, dx: -10, dur: 6.5 },
-                  { cx: 215, cy: 30, r: 2.2, op: 0.5, dx: 14, dur: 7 },
-                  { cx: 290, cy: 24, r: 2, op: 0.6, dx: -12, dur: 6 },
-                ].map((pt, i) => (
-                  <motion.circle
-                    key={i}
-                    cx={pt.cx}
-                    cy={pt.cy}
-                    fill="currentColor"
-                    fillOpacity={pt.op}
-                    r={pt.r}
-                    animate={{ x: [0, pt.dx, 0], opacity: [pt.op, pt.op * 1.4, pt.op] }}
-                    transition={{ duration: pt.dur, repeat: Infinity, ease: 'easeInOut' }}
-                  />
-                ))}
-              </svg>
-            </div>
-          </div>
-
-          {/* Predicted Midday Relief Window Banner */}
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, ease: FIGMA_EASE }}
-            whileHover={{ y: -2 }}
-            className="bg-primary text-on-primary rounded-2xl p-4 shadow-sm flex items-center justify-between gap-3"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-on-primary/15 flex items-center justify-center shrink-0">
-                <Sun size={20} aria-hidden="true" />
-              </div>
-              <div className="flex flex-col">
-                <span className="label-md font-semibold">Lowest Projected Model Window</span>
-                <span className="text-xs text-on-primary/85">
-                  {cleanestWindow || 'Fetching Open-Meteo 36h projection…'}
-                </span>
-              </div>
-            </div>
-            <a
-              href="#routines-matrix"
-              className="px-3 py-1.5 bg-on-primary text-primary label-sm rounded-xl font-bold whitespace-nowrap hover:bg-surface transition-colors"
-            >
-              Daily Plan
-            </a>
-          </motion.div>
-        </div>
+        <DashboardAtmosphereCard weather={weather} cleanestWindow={cleanestWindow} />
       </section>
 
       {/* 24-Hour Diurnal Trajectory */}
@@ -530,7 +403,11 @@ export function DashboardPage({
             </h2>
           </div>
 
-          <div className="inline-flex p-1 bg-surface-container-high rounded-xl self-start">
+          <div
+            className="inline-flex p-1 bg-surface-container-high rounded-xl self-start"
+            role="tablist"
+            aria-label="Daily guidance categories"
+          >
             {[
               ['plan', 'Plan Your Day'],
               ['indoor', 'At Home & Indoor'],
@@ -538,6 +415,8 @@ export function DashboardPage({
             ].map(([id, label]) => (
               <button
                 type="button"
+                role="tab"
+                aria-selected={routineTab === id}
                 key={id}
                 onClick={() => setRoutineTab(id)}
                 className={`relative px-4 py-2 rounded-lg label-md font-semibold transition-colors cursor-pointer ${
@@ -732,102 +611,13 @@ export function DashboardPage({
       </section>
 
       {/* SECTION 4: Multi-Source Provenance & Nearby Stations */}
-      <section className="flex flex-col gap-5" aria-label="Stations and provider provenance">
-        <div className="flex flex-col gap-1">
-          <span className="label-md text-secondary font-bold uppercase tracking-wider">
-            Multi-Source Provenance &amp; Verification
-          </span>
-          <h2 className="headline-lg text-on-surface tracking-tight">How Your District AQI is Computed</h2>
-          <p className="text-sm text-on-surface-variant max-w-2xl">
-            AirWise checks authorized CPCB stations first, supplementary WAQI stations second, and clearly labels Open-Meteo model estimates when ground stations are unavailable.
-          </p>
-        </div>
-
-        <LiveArchitectureFlow aqi={aqi} weather={weather} sourcesInfo={sourcesInfo} city={displayCity} />
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-5 p-6 rounded-2xl bg-surface-container-lowest border border-surface-container flex flex-col gap-4">
-            <div className="flex items-center justify-between">
-              <h3 className="headline-sm text-on-surface font-bold">Nearby Monitoring Stations</h3>
-              <span className="px-2.5 py-1 rounded-full bg-surface-container label-sm text-on-surface-variant">
-                {stations?.stations?.length || 0} found
-              </span>
-            </div>
-
-            {stations?.stations?.length > 0 ? (
-              <ul className="flex flex-col gap-2.5 max-h-72 overflow-y-auto pr-1">
-                {stations.stations.slice(0, 10).map(st => (
-                  <li
-                    key={`${st.source}-${st.id}`}
-                    className="p-3.5 rounded-xl bg-surface-container-low flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <b className="text-sm text-on-surface block truncate">{st.name}</b>
-                      <span className="label-sm text-on-surface-variant">
-                        {st.source} • {st.distance_km != null ? `${st.distance_km} km away` : 'Coordinates logged'}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {st.aqi != null && (
-                        <span className="px-2.5 py-1 rounded-full bg-primary/10 text-primary label-sm font-bold tabular-nums">
-                          {st.aqi} AQI
-                        </span>
-                      )}
-                      <span className="px-2.5 py-1 rounded-full bg-tertiary-fixed/40 text-tertiary label-sm font-bold">
-                        {st.available ? 'Active' : 'Offline'}
-                      </span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <div className="p-4 rounded-xl bg-surface-container-low flex items-start gap-3 text-sm text-on-surface-variant">
-                <Radio size={18} className="text-outline shrink-0 mt-0.5" aria-hidden="true" />
-                <p>
-                  No authorized CPCB or WAQI station keys are returning nearby stations for {displayCity}. AirWise honestly displays Open-Meteo model estimates instead.
-                </p>
-              </div>
-            )}
-          </div>
-
-          <div className="lg:col-span-7 p-6 rounded-2xl bg-surface-container-lowest border border-surface-container flex flex-col gap-4">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <h3 className="headline-sm text-on-surface font-bold">Backend Provider Adapters</h3>
-              <span className="label-sm text-outline">API keys stay on the FastAPI backend</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {[...(sourcesInfo?.sources || []), ...(sourcesInfo?.integrations || [])].map(item => (
-                <div
-                  key={item.name}
-                  className="p-3.5 rounded-xl bg-surface-container-low flex items-start justify-between gap-3"
-                >
-                  <div className="flex items-start gap-2.5">
-                    {item.enabled ? (
-                      <CheckCircle2 size={17} className="text-tertiary shrink-0 mt-0.5" aria-hidden="true" />
-                    ) : (
-                      <Unplug size={17} className="text-outline shrink-0 mt-0.5" aria-hidden="true" />
-                    )}
-                    <div>
-                      <b className="text-sm text-on-surface block">{item.name}</b>
-                      <span className="label-sm text-on-surface-variant leading-snug block">{item.note}</span>
-                    </div>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 rounded-full label-sm shrink-0 ${
-                      item.enabled
-                        ? 'bg-secondary-container text-on-secondary-container'
-                        : 'bg-surface-container-highest text-outline'
-                    }`}
-                  >
-                    {item.enabled ? (item.type === 'model_estimate' ? 'Model' : 'Live') : 'Unconfigured'}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
+      <DashboardProvenanceSection
+        aqi={aqi}
+        weather={weather}
+        stations={stations}
+        sourcesInfo={sourcesInfo}
+        displayCity={displayCity}
+      />
 
       {/* DISTRICT SWITCHER MODAL */}
       <AnimatePresence>

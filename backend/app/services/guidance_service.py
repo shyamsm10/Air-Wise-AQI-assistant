@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from app.models.aqi import AQIResponse, DataQualityStatus
 
 HOUSEHOLD_LABELS = {
@@ -90,6 +92,11 @@ def _dominant_pollutant_note(aqi: AQIResponse) -> str | None:
     return None
 
 
+def _matches_any(text: str, patterns: tuple[str, ...]) -> bool:
+    """Return True when any whole-word or prefix pattern matches text."""
+    return any(re.search(pat, text) for pat in patterns)
+
+
 def _question_focus_lead(
     question: str,
     aqi: AQIResponse,
@@ -97,6 +104,7 @@ def _question_focus_lead(
     band: str,
     household: str,
 ) -> str | None:
+    """Return a concise question-focused opening sentence tailored to telemetry."""
     q = question.lower().strip()
     if not q:
         return None
@@ -108,20 +116,20 @@ def _question_focus_lead(
     wind = weather.get("wind_speed")
     cond = weather.get("condition", "Clear")
 
-    if any(k in q for k in ("weather", "temp", "temperature", "rain", "humidity", "wind", "climate", "forecast", "sunny", "cold", "hot")):
+    if _matches_any(q, (r"\bweather\b", r"\btemp(?:erature)?\b", r"\brain\b", r"\bhumidity\b", r"\bwinds?\b", r"\bclimate\b", r"\bforecast\b", r"\bsunny\b", r"\bcold\b", r"\bhot\b")):
         feels_part = f" (feels like {feels}°C)" if feels is not None else ""
         return (
             f"Right now in {city}, it’s {cond.lower()} at {temp if temp is not None else '--'}°C{feels_part} "
             f"with {hum if hum is not None else '--'}% humidity and {wind if wind is not None else '--'} km/h winds."
         )
-    if any(k in q for k in ("ventilat", "window", "fresh air", "air out", "indoors", "inside", "purifier", "hepa", "cook")):
+    if _matches_any(q, (r"\bventilat\w*\b", r"\bwindows?\b", r"\bfresh air\b", r"\bair out\b", r"\bindoors?\b", r"\binside\b", r"\bpurifier\b", r"\bhepa\b", r"\bcook\w*\b")):
         if band in {"unhealthy", "very-unhealthy", "hazardous"}:
             return (
                 f"With {city} at {value} AQI, keep outer windows closed during peak haze and run kitchen exhaust or a covered pot while cooking; "
                 "if you need fresh air, air rooms briefly only during clearer midday breezes."
             )
         return f"At {value} AQI in {city}, brief cross-ventilation away from traffic-facing windows works well."
-    if any(k in q for k in ("mask", "n95", "kn95", "commut", "travel", "school", "kid", "child", "walk", "run", "jog", "outdoor", "play")):
+    if _matches_any(q, (r"\bmasks?\b", r"\bn95\b", r"\bkn95\b", r"\bcommut\w*\b", r"\btravel\w*\b", r"\bschools?\b", r"\bkids?\b", r"\bchild(?:ren)?\b", r"\bwalk\w*\b", r"\brun\w*\b", r"\bjog\w*\b", r"\boutdoors?\b", r"\bplay\w*\b")):
         if band in {"very-unhealthy", "hazardous"}:
             extra = "especially for children, older adults, or asthma-sensitive family members, " if household in {"family", "sensitive", "older_adults"} else ""
             return (
@@ -158,6 +166,41 @@ def deterministic_guidance(
     return " ".join(part for part in parts if part)
 
 
+HOUSEHOLD_STEP_PRESETS = {
+    "sensitive": {
+        "time": "Sensitive care",
+        "category": "health-aware routine",
+        "action": "Keep prescribed inhalers or action plans accessible and shift aerobic exercise indoors on elevated-AQI days.",
+        "impact": "Lowers respiratory irritation from sudden particulate spikes without disrupting gentle indoor movement.",
+    },
+    "older_adults": {
+        "time": "Midday check",
+        "category": "health-aware routine",
+        "action": "Prefer gentle indoor stretching or brief midday courtyard walks only when visibility and afternoon dispersion improve.",
+        "impact": "Reduces cardiovascular and breathing strain during cool, hazy mornings and evenings.",
+    },
+    "commuter": {
+        "time": "Commute window",
+        "category": "low-emission travel",
+        "action": "Use metro, bus, carpool, or quieter parallel streets; wear a well-fitted N95/KN95 mask along congested junctions.",
+        "impact": "Cuts personal inhalation of roadside exhaust and avoids adding cold-start vehicle emissions.",
+    },
+    "family": {
+        "time": "Family & school",
+        "category": "health-aware routine",
+        "action": "Plan active outdoor games for periods when local AQI dips or switch to indoor reading, games, and gentle movement during spikes.",
+        "impact": "Keeps children active while reducing cumulative fine-particle inhalation.",
+    },
+}
+
+COMMUTE_TRAVEL_ADVICE = {
+    "car": "Set vehicle ventilation to recirculate in heavy traffic, combine errands into a single warm-engine loop, and avoid idling outside schools.",
+    "two_wheeler": "Use a snug N95/KN95 mask and visor on arterial roads, and pick slightly slower residential roads away from diesel buses.",
+    "transit_walk": "Walk on side streets set back from main traffic lanes and favor rail or electric transit for longer trips.",
+    "mixed": "Batch local errands into one trip, favor metro/transit or walking on quieter lanes, and skip short car starts when safe.",
+}
+
+
 def routine(
     aqi: AQIResponse,
     weather: dict,
@@ -166,6 +209,7 @@ def routine(
     commute_mode: str = "mixed",
     has_purifier: bool = False,
 ) -> dict:
+    """Build a structured 4-step daily routine, indoor strategy, and low-emission alternatives."""
     band = _severity_band(aqi)
     wind = float(weather.get("wind_speed") or 0)
     high_pollution = band in {"unhealthy", "very-unhealthy", "hazardous"}
@@ -186,43 +230,8 @@ def routine(
         else "Maintains healthy daily activity while building an air-aware habit."
     )
 
-    if household == "sensitive":
-        household_step = {
-            "time": "Sensitive care",
-            "category": "health-aware routine",
-            "action": "Keep prescribed inhalers or action plans accessible and shift aerobic exercise indoors on elevated-AQI days.",
-            "impact": "Lowers respiratory irritation from sudden particulate spikes without disrupting gentle indoor movement.",
-        }
-    elif household == "older_adults":
-        household_step = {
-            "time": "Midday check",
-            "category": "health-aware routine",
-            "action": "Prefer gentle indoor stretching or brief midday courtyard walks only when visibility and afternoon dispersion improve.",
-            "impact": "Reduces cardiovascular and breathing strain during cool, hazy mornings and evenings.",
-        }
-    elif household == "commuter":
-        household_step = {
-            "time": "Commute window",
-            "category": "low-emission travel",
-            "action": "Use metro, bus, carpool, or quieter parallel streets; wear a well-fitted N95/KN95 mask along congested junctions.",
-            "impact": "Cuts personal inhalation of roadside exhaust and avoids adding cold-start vehicle emissions.",
-        }
-    else:
-        household_step = {
-            "time": "Family & school",
-            "category": "health-aware routine",
-            "action": "Plan active outdoor games for periods when local AQI dips or switch to indoor reading, games, and gentle movement during spikes.",
-            "impact": "Keeps children active while reducing cumulative fine-particle inhalation.",
-        }
-
-    if commute_mode == "car":
-        travel_action = "Set vehicle ventilation to recirculate in heavy traffic, combine errands into a single warm-engine loop, and avoid idling outside schools."
-    elif commute_mode == "two_wheeler":
-        travel_action = "Use a snug N95/KN95 mask and visor on arterial roads, and pick slightly slower residential roads away from diesel buses."
-    elif commute_mode == "transit_walk":
-        travel_action = "Walk on side streets set back from main traffic lanes and favor rail or electric transit for longer trips."
-    else:
-        travel_action = "Batch local errands into one trip, favor metro/transit or walking on quieter lanes, and skip short car starts when safe."
+    household_step = HOUSEHOLD_STEP_PRESETS.get(household, HOUSEHOLD_STEP_PRESETS["family"])
+    travel_action = COMMUTE_TRAVEL_ADVICE.get(commute_mode, COMMUTE_TRAVEL_ADVICE["mixed"])
 
     indoor_action = (
         "Run a properly sized HEPA purifier in the main bedroom or living room with doors closed, keep kitchen exhaust on while cooking, and skip incense or candles."

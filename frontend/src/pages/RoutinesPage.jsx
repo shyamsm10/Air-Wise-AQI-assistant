@@ -240,7 +240,7 @@ export function RoutinesPage({
             </h2>
           </div>
 
-          <div className="inline-flex p-1 bg-surface-container-high rounded-xl self-start sm:self-auto">
+          <div className="inline-flex p-1 bg-surface-container-high rounded-xl self-start sm:self-auto" role="tablist" aria-label="Routine views">
             {[
               ['plan', 'Plan Your Day'],
               ['indoor', 'At Home Haven'],
@@ -248,6 +248,8 @@ export function RoutinesPage({
             ].map(([id, label]) => (
               <button
                 type="button"
+                role="tab"
+                aria-selected={routineTab === id}
                 key={id}
                 onClick={() => setRoutineTab(id)}
                 className={`relative px-3.5 py-1.5 rounded-lg label-md transition-colors cursor-pointer ${
