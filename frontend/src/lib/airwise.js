@@ -82,6 +82,7 @@ export function getToneStyle(tone) {
 export function formatStandardLabel(standard) {
   if (standard === 'INDIA_CPCB') return 'CPCB National AQI'
   if (standard === 'WAQI_SOURCE_REPORTED') return 'WAQI Reported Index'
+  if (standard === 'US_EPA_AQI_2024') return 'US EPA AQI (2024)'
   if (standard === 'US_EPA_AQI_MODEL') return 'US EPA AQI (Model)'
   return 'Air Quality Index'
 }
@@ -103,6 +104,17 @@ export function provenanceInfo(aqi) {
       shortLabel: 'CPCB Live',
       kind: 'official',
       detail: aqi.station?.name ? `Station: ${aqi.station.name}` : 'Authorized CPCB observation',
+    }
+  }
+  if (source.includes('OpenAQ')) {
+    const stale = quality === 'STALE'
+    return {
+      label: stale ? 'OpenAQ Station • Stale' : 'OpenAQ Station • Local',
+      shortLabel: stale ? 'OpenAQ Stale' : 'OpenAQ Live',
+      kind: stale ? 'stale' : 'supplementary',
+      detail: aqi.station?.name
+        ? `${aqi.station.name}${aqi.station.distance_km != null ? ` (${aqi.station.distance_km} km away)` : ''}`
+        : 'Nearest OpenAQ monitor',
     }
   }
   if (source.includes('WAQI') || aqi.standard === 'WAQI_SOURCE_REPORTED') {

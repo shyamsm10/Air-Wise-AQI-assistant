@@ -158,8 +158,12 @@ async def current_v2(latitude: float, longitude: float, refresh: bool = False, s
 async def nearby_stations(latitude: float, longitude: float, services: Services = Depends(get_services)):
     location = await services.location.reverse(latitude, longitude)
     cpcb_stations = await services.aqi.cpcb.get_stations(location)
+    openaq_stations = await services.aqi.openaq.get_stations(location)
     waqi_stations = await services.aqi.waqi.get_stations(location)
-    stations = cpcb_stations + waqi_stations
+    stations = sorted(
+        cpcb_stations + openaq_stations + waqi_stations,
+        key=lambda st: st.distance_km if st.distance_km is not None else float("inf"),
+    )
     return {
         "location": location.model_dump(),
         "stations": [
@@ -197,19 +201,29 @@ async def sources(services: Services = Depends(get_services)):
                 "note": "Official Indian monitoring station readings; enabled only through an authorized integration.",
             },
             {
-                "name": "WAQI",
+                "name": "OpenAQ",
                 "category": "air_quality",
                 "priority": 2,
+                "enabled": services.aqi.openaq.enabled,
+                "standard": "US_EPA_AQI_2024",
+                "type": "monitoring_station",
+                "required_env": ["OPENAQ_API_KEY"],
+                "note": "Official CPCB monitors and participating community low-cost sensors aggregated via OpenAQ v3.",
+            },
+            {
+                "name": "WAQI",
+                "category": "air_quality",
+                "priority": 3,
                 "enabled": bool(services.aqi.waqi.token),
                 "standard": "WAQI_SOURCE_REPORTED",
                 "type": "monitoring_station",
                 "required_env": ["WAQI_API_TOKEN"],
-                "note": "Supplementary city-wide WAQI station average and nearby sensors; never relabelled as CPCB NAQI.",
+                "note": "Inverse-distance weighted WAQI local station cluster and nearby sensors; never relabelled as CPCB NAQI.",
             },
             {
                 "name": "Open-Meteo",
                 "category": "air_quality",
-                "priority": 3,
+                "priority": 4,
                 "enabled": True,
                 "standard": "US_EPA_AQI_MODEL",
                 "type": "model_estimate",

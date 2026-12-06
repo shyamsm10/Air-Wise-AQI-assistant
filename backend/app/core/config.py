@@ -10,6 +10,7 @@ from pydantic import BaseModel
 class Settings(BaseModel):
     environment: str = "development"
     waqi_token: str = ""
+    openaq_api_key: str = ""
     openweather_api_key: str = ""
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
@@ -45,6 +46,7 @@ def get_settings() -> Settings:
     return Settings(
         environment=os.getenv("AIRWISE_ENV", "development"),
         waqi_token=os.getenv("WAQI_API_TOKEN", ""),
+        openaq_api_key=os.getenv("OPENAQ_API_KEY", ""),
         openweather_api_key=os.getenv("OPENWEATHER_API_KEY", ""),
         groq_api_key=os.getenv("GROQ_API_KEY", ""),
         groq_model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),

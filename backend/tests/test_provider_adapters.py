@@ -55,8 +55,50 @@ def test_sources_endpoint_lists_air_quality_and_integration_adapters():
     payload = _run_sync(sources(Services()))
     source_names = {item["name"] for item in payload["sources"]}
     integration_names = {item["name"] for item in payload["integrations"]}
-    assert {"CPCB", "WAQI", "Open-Meteo"} <= source_names
+    assert {"CPCB", "OpenAQ", "WAQI", "Open-Meteo"} <= source_names
     assert {"OpenWeatherMap", "Groq LLM", "Notifications"} <= integration_names
+
+
+def test_openaq_provider_is_disabled_without_key_and_computes_us_aqi_when_configured():
+    from app.calculations.us_aqi import calculate_us_aqi
+    from app.models.aqi import Location
+    from app.providers.openaq import OpenAQProvider
+
+    disabled = OpenAQProvider(Settings())
+    assert disabled.enabled is False
+    assert _run_sync(disabled.get_stations(Location(city="Delhi", latitude=28.622, longitude=77.049))) == []
+
+    aqi_val, dom, subs = calculate_us_aqi({"pm2_5": 172.0, "pm10": 241.0})
+    assert aqi_val == 247
+    assert dom == "pm2_5"
+    assert subs["pm2_5"] == 247
+
+    provider = OpenAQProvider(Settings(openaq_api_key="demo-openaq-key"))
+
+    async def fake_get_json(url, headers=None, params=None):
+        if url.endswith("/v3/locations"):
+            return {
+                "results": [
+                    {
+                        "id": 9901,
+                        "name": "Mansa Ram Park Node",
+                        "locality": "Uttam Nagar",
+                        "coordinates": {"latitude": 28.621, "longitude": 77.048},
+                        "sensors": [{"id": 501, "parameter": {"name": "pm25", "units": "µg/m³"}}],
+                    }
+                ]
+            }
+        return {
+            "results": [
+                {"sensorsId": 501, "value": 172.0, "datetime": {"utc": "2099-12-06T18:00:00Z"}}
+            ]
+        }
+
+    provider.http.get_json = fake_get_json
+    res = _run_sync(provider.get_location_reading(Location(city="Uttam Nagar", latitude=28.622, longitude=77.049)))
+    assert res is not None
+    assert res["reported_aqi"] == 247
+    assert res["station"].name == "Mansa Ram Park Node (Uttam Nagar)"
 
 
 def test_air_quality_service_computes_city_average_across_nearby_waqi_stations():
@@ -82,8 +124,10 @@ def test_air_quality_service_computes_city_average_across_nearby_waqi_stations()
 
     res = service._build_waqi_response(Location(city="Delhi", latitude=28.65, longitude=77.23), nearest_result, bounds_stations)
     assert res is not None
-    assert res.aqi.value == round((192 + 358 + 280) / 3)
+    assert res.aqi.value == AirQualityService._idw_aqi(bounds_stations)
+    assert res.aqi.value < round((192 + 358 + 280) / 3)
     assert res.station_summary is not None
+    assert res.station_summary.city_average == round((192 + 358 + 280) / 3)
     assert res.station_summary.station_count == 3
     assert res.station_summary.min_aqi == 192
     assert res.station_summary.max_aqi == 358
@@ -160,5 +204,6 @@ def test_air_quality_service_drops_faulty_outlier_and_prefers_12km_cluster():
     assert res.station_summary.min_aqi == 216
     assert res.station_summary.max_aqi == 249
     assert res.station_summary.station_count == 2
-    assert res.aqi.value == round((216 + 249) / 2)
+    assert res.station_summary.city_average == round((216 + 249) / 2)
+    assert res.aqi.value == AirQualityService._idw_aqi([bounds_stations[1], bounds_stations[2]])
     assert any("anomalous" in w.lower() for w in res.data_quality.warnings)

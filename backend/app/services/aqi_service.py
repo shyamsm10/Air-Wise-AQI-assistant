@@ -18,6 +18,7 @@ from app.models.aqi import (
     StationSpread,
 )
 from app.providers.cpcb import CPCBProvider
+from app.providers.openaq import OpenAQProvider
 from app.providers.openmeteo import OpenMeteoProvider
 from app.providers.waqi import WAQIProvider
 from app.services.cache_service import cache
@@ -31,6 +32,7 @@ class AirQualityService:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.cpcb = CPCBProvider(settings)
+        self.openaq = OpenAQProvider(settings)
         self.waqi = WAQIProvider(settings)
         self.openmeteo = OpenMeteoProvider(settings)
         self.validator = DataValidationService(settings.station_max_age_minutes)
@@ -51,16 +53,81 @@ class AirQualityService:
         official = await self._official_cpcb(location)
         if official:
             return official
-        waqi = await self._waqi(location)
+
+        openaq = await self._openaq(location)
         estimate = await self._estimate(location)
+
+        if openaq and openaq.data_quality.status != DataQualityStatus.STALE:
+            return self._attach_estimate(openaq, estimate)
+
+        waqi = await self._waqi(location)
         if waqi:
-            waqi.alternatives = [estimate.data_quality]
-            if waqi.station_summary is not None:
-                waqi.station_summary = waqi.station_summary.model_copy(
-                    update={"local_estimate_aqi": estimate.aqi.value}
-                )
-            return waqi
+            return self._attach_estimate(waqi, estimate)
+
+        if openaq:
+            return self._attach_estimate(openaq, estimate)
         return estimate
+
+    @staticmethod
+    def _attach_estimate(response: AQIResponse, estimate: AQIResponse) -> AQIResponse:
+        response.alternatives = [estimate.data_quality]
+        if response.station_summary is not None:
+            response.station_summary = response.station_summary.model_copy(
+                update={"local_estimate_aqi": estimate.aqi.value}
+            )
+        return response
+
+    async def _openaq(self, location: Location) -> AQIResponse | None:
+        if not self.openaq.enabled:
+            return None
+        try:
+            result = await self.openaq.get_location_reading(location)
+        except Exception as error:
+            logger.warning("openaq_lookup_failed error=%s", type(error).__name__)
+            return None
+        if not result:
+            return None
+
+        station: Station = result["station"]
+        observed: datetime | None = result.get("observed_at")
+        value = result["reported_aqi"]
+        status = (
+            DataQualityStatus.STALE
+            if observed and (datetime.now(timezone.utc) - observed).total_seconds() > self.settings.station_max_age_minutes * 60
+            else DataQualityStatus.PARTIAL
+        )
+        warnings = ["OpenAQ aggregates CPCB reference monitors and community sensors; US EPA PM scale is used for real-time alignment."]
+        if station.distance_km and station.distance_km > self.settings.station_max_preferred_distance_km:
+            warnings.append(f"Nearest OpenAQ station is {station.distance_km} km away.")
+
+        return AQIResponse(
+            location=location,
+            aqi=AQIValue(
+                value=value,
+                standard="US_EPA_AQI_2024",
+                dominant_pollutant=result.get("dominant_pollutant"),
+                sub_indices=result.get("sub_indices") or {},
+            ),
+            station=station,
+            station_summary=StationSpread(
+                station_count=1,
+                city_average=value,
+                city_median=value,
+                min_aqi=value,
+                max_aqi=value,
+                primary_station_aqi=value,
+                radius_km=max(12.0, station.distance_km or 12.0),
+            ),
+            pollutants=result.get("pollutants") or [],
+            data_quality=DataQuality(
+                status=status,
+                source="OpenAQ",
+                source_type=SourceType.MONITORING_STATION,
+                observed_at=observed,
+                retrieved_at=result["retrieved_at"],
+                warnings=warnings,
+            ),
+        )
 
     async def _official_cpcb(self, location: Location) -> AQIResponse | None:
         try:
@@ -123,6 +190,20 @@ class AirQualityService:
 
         nearby_stations: list[Station] = [] if isinstance(bounds_res, Exception) else (bounds_res or [])
         return self._build_waqi_response(location, result, nearby_stations)
+
+    @staticmethod
+    def _idw_aqi(stations: list[Station]) -> int:
+        """Compute inverse-distance weighted AQI prioritizing the closest valid monitors."""
+        weighted_sum = 0.0
+        weight_total = 0.0
+        for st in stations:
+            if st.aqi is None:
+                continue
+            d = max(st.distance_km if st.distance_km is not None else 1.0, 0.5)
+            w = 1.0 / (d ** 1.5)
+            weighted_sum += st.aqi * w
+            weight_total += w
+        return round(weighted_sum / weight_total)
 
     @staticmethod
     def _filter_valid_stations(stations: list[Station]) -> tuple[list[Station], list[Station]]:
@@ -194,7 +275,7 @@ class AirQualityService:
             city_med = round(statistics.median(station_values))
             min_aqi = min(station_values)
             max_aqi = max(station_values)
-            effective_aqi = city_avg
+            effective_aqi = self._idw_aqi(in_city)
             summary = StationSpread(
                 station_count=len(station_values),
                 city_average=city_avg,
@@ -205,7 +286,7 @@ class AirQualityService:
                 radius_km=cluster_radius,
             )
             warnings = [
-                f"Local average ({city_avg} AQI) across {len(station_values)} WAQI stations within {int(cluster_radius)} km "
+                f"Distance-weighted AQI ({effective_aqi}) across {len(station_values)} WAQI stations within {int(cluster_radius)} km "
                 f"(spread {min_aqi}–{max_aqi}; nearest station {station.name} is {primary_aqi} AQI).",
                 "WAQI is supplementary; its source-reported index is not asserted to be CPCB NAQI.",
             ]
