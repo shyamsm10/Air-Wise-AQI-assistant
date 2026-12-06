@@ -308,9 +308,9 @@ export function DashboardPage({
                     Nearest station: {aqi.station.name.split(',')[0]} ({aqi.station.distance_km} km away)
                   </span>
                 )}
-                {aqi?.station?.distance_km > 25 && aqi?.station_summary?.local_estimate_aqi != null && (
+                {(stale || aqi?.station?.distance_km > 12) && aqi?.station_summary?.local_estimate_aqi != null && (
                   <span className="px-2.5 py-1 rounded-full bg-primary/10 text-primary label-sm font-semibold">
-                    Local model est: {aqi.station_summary.local_estimate_aqi} AQI
+                    {stale ? 'Live local model' : 'Local model est'}: {aqi.station_summary.local_estimate_aqi} AQI
                   </span>
                 )}
                 <span className="label-sm text-on-surface-variant">

@@ -124,6 +124,20 @@ class AirQualityService:
         nearby_stations: list[Station] = [] if isinstance(bounds_res, Exception) else (bounds_res or [])
         return self._build_waqi_response(location, result, nearby_stations)
 
+    @staticmethod
+    def _filter_valid_stations(stations: list[Station]) -> tuple[list[Station], list[Station]]:
+        """Drop isolated near-zero/faulty sensor spikes when local neighbors show significant pollution."""
+        active = [st for st in stations if st.aqi is not None]
+        if len(active) < 3:
+            return active, []
+        med = statistics.median(st.aqi for st in active if st.aqi is not None)
+        if med < 50:
+            return active, []
+        min_plausible = max(15, round(med * 0.25))
+        valid = [st for st in active if st.aqi is not None and st.aqi >= min_plausible]
+        outliers = [st for st in active if st.aqi is not None and st.aqi < min_plausible]
+        return (valid or active), (outliers if valid else [])
+
     def _build_waqi_response(
         self,
         location: Location,
@@ -159,7 +173,21 @@ class AirQualityService:
             sub_indices = {}
             dominant = None
 
-        in_city = [st for st in nearby_stations if st.aqi is not None and (st.distance_km or 0) <= 28.0]
+        valid_nearby, outliers = self._filter_valid_stations(nearby_stations)
+        outlier_ids = {st.id for st in outliers}
+        if primary_aqi is None or station.id in outlier_ids:
+            fallback_pool = valid_nearby or [st for st in nearby_stations if st.aqi is not None]
+            if not fallback_pool:
+                return None
+            station = min(fallback_pool, key=lambda st: st.distance_km if st.distance_km is not None else float("inf"))
+            primary_aqi = station.aqi
+            observed = None
+            sub_indices = {}
+            dominant = None
+
+        local_cluster = [st for st in valid_nearby if (st.distance_km or 0) <= 12.0]
+        in_city = local_cluster if len(local_cluster) >= 2 else [st for st in valid_nearby if (st.distance_km or 0) <= 28.0]
+        cluster_radius = 12.0 if len(local_cluster) >= 2 else 28.0
         if len(in_city) >= 2:
             station_values = [st.aqi for st in in_city if st.aqi is not None]
             city_avg = round(sum(station_values) / len(station_values))
@@ -174,15 +202,15 @@ class AirQualityService:
                 min_aqi=min_aqi,
                 max_aqi=max_aqi,
                 primary_station_aqi=primary_aqi,
-                radius_km=28.0,
+                radius_km=cluster_radius,
             )
             warnings = [
-                f"City average ({city_avg} AQI) across {len(station_values)} nearby WAQI stations "
+                f"Local average ({city_avg} AQI) across {len(station_values)} WAQI stations within {int(cluster_radius)} km "
                 f"(spread {min_aqi}–{max_aqi}; nearest station {station.name} is {primary_aqi} AQI).",
                 "WAQI is supplementary; its source-reported index is not asserted to be CPCB NAQI.",
             ]
         else:
-            candidates = [st for st in nearby_stations if st.aqi is not None]
+            candidates = list(valid_nearby)
             if primary_aqi is not None:
                 candidates.append(station)
             if not candidates:
@@ -205,6 +233,11 @@ class AirQualityService:
                 radius_km=max(28.0, station.distance_km or 28.0),
             )
             warnings = ["WAQI is supplementary; its source-reported index is not asserted to be CPCB NAQI."]
+
+        if outliers:
+            warnings.append(
+                f"Excluded {len(outliers)} anomalous low station reading ({outliers[0].name}: {outliers[0].aqi} AQI)."
+            )
 
         if station.distance_km and station.distance_km > self.settings.station_max_preferred_distance_km:
             warnings.append(f"Nearest available WAQI station is {station.distance_km} km away.")

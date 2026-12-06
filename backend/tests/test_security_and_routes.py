@@ -221,3 +221,31 @@ def test_waqi_get_stations_includes_offline_city_station():
     palayam = next(s for s in stations if s.id == "12822")
     assert palayam.available is False
     assert palayam.aqi is None
+
+
+def test_location_service_resolves_locality_comma_query_and_suburb_reverse():
+    ls = LocationService()
+
+    async def fake_get_json(url, params=None, headers=None):
+        if "nominatim" in url and "search" in url:
+            return [
+                {
+                    "lat": "28.6219",
+                    "lon": "77.0495",
+                    "name": "Uttam Nagar",
+                    "address": {"suburb": "Uttam Nagar", "city": "Delhi", "state": "Delhi", "country": "India"},
+                }
+            ]
+        if "nominatim" in url and "reverse" in url:
+            return {
+                "address": {"suburb": "Uttam Nagar", "city": "Delhi", "state": "Delhi", "country": "India"},
+            }
+        return {"results": []}
+
+    ls.http.get_json = fake_get_json
+    loc = _step(ls.geocode("Uttam Nagar,New delhi"))
+    assert loc.city == "Uttam Nagar, Delhi"
+    assert round(loc.latitude, 3) == 28.622
+
+    rev = _step(ls.reverse(28.6219, 77.0495))
+    assert rev.city == "Uttam Nagar, Delhi"

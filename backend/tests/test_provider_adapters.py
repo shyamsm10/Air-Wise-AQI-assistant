@@ -130,3 +130,35 @@ def test_india_state_and_city_catalog_covers_every_state():
         cities = STATE_CITIES.get(state)
         assert cities and len(cities) >= 4, f"Missing multi-city list for {state}"
         assert capital in cities
+
+
+def test_air_quality_service_drops_faulty_outlier_and_prefers_12km_cluster():
+    from datetime import datetime, timezone
+    from app.models.aqi import Location, Station
+    from app.services.aqi_service import AirQualityService
+
+    service = AirQualityService(Settings(waqi_token="demo-token"))
+    nearest_result = {
+        "source": "WAQI",
+        "station": Station(id="s2", name="Dwarka Sector 8", latitude=28.57, longitude=77.07, source="WAQI", aqi=216),
+        "reported_aqi": 216,
+        "sub_indices": {"pm2_5": 216},
+        "dominant_pollutant": "pm25",
+        "observed_at": "2026-12-06T22:00:00+05:30",
+        "retrieved_at": datetime.now(timezone.utc),
+    }
+    bounds_stations = [
+        Station(id="s1", name="NSIT Dwarka", latitude=28.61, longitude=77.03, source="WAQI", distance_km=2.15, aqi=2),
+        Station(id="s2", name="Dwarka Sector 8", latitude=28.57, longitude=77.07, source="WAQI", distance_km=5.66, aqi=216),
+        Station(id="s3", name="Mundka", latitude=28.68, longitude=77.03, source="WAQI", distance_km=6.96, aqi=249),
+        Station(id="s4", name="Lodhi Road", latitude=28.59, longitude=77.22, source="WAQI", distance_km=17.3, aqi=173),
+    ]
+
+    res = service._build_waqi_response(Location(city="Uttam Nagar, Delhi", latitude=28.622, longitude=77.049), nearest_result, bounds_stations)
+    assert res is not None
+    assert res.station_summary is not None
+    assert res.station_summary.min_aqi == 216
+    assert res.station_summary.max_aqi == 249
+    assert res.station_summary.station_count == 2
+    assert res.aqi.value == round((216 + 249) / 2)
+    assert any("anomalous" in w.lower() for w in res.data_quality.warnings)
